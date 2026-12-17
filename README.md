@@ -5,7 +5,7 @@ A wedding seating planner for up to 400 guests. Essential rules (capacity, wheel
 ## Project layout
 
 - `solver.py` — CP-SAT seating assignment solver.
-- `backend/` — API Gateway Lambda and the solver Lambda container.
+- `backend/` — API Gateway, rule assistant, and solver Lambda code.
 - `infra/template.yaml` — AWS SAM template for Cognito, API Gateway, Step Functions, Lambda, and DynamoDB.
 - `frontend/` — React app intended for AWS Amplify Hosting.
 - `samples/` — small guest and table CSV examples.
@@ -38,7 +38,7 @@ sam build --template-file infra/template.yaml --use-container
 sam deploy --guided --template-file .aws-sam/build/template.yaml --region ap-south-1 --capabilities CAPABILITY_IAM
 ```
 
-Choose a stack name such as `shaadi-seating-solver`, save the guided settings, and review the changeset before deployment. The stack provisions the user pool, API, DynamoDB table, Step Functions state machine, API Lambda, and the solver's ECR image/Lambda. The SAM build uses Docker to package the OR-Tools solver image.
+Choose a stack name such as `shaadi-seating-solver`, save the guided settings, and review the changeset before deployment. The stack provisions the user pool, API, DynamoDB table, Step Functions state machine, API Lambda, rule assistant Lambda, and the solver's ECR image/Lambda. The SAM build uses Docker to package the OR-Tools solver image.
 
 The deployed backend is in `ap-south-1`. The frontend configuration in `frontend/public/config.js` already contains these stack outputs:
 
@@ -68,6 +68,10 @@ For a local UI iteration, run `npm install` and `npm run dev` inside `frontend`.
 
 When a guest RSVP changes, generate a new plan to recompute placements. The UI reports moved, added, and removed guests in the job result.
 
+## AI rule assistant
+
+The planner can send a plain-language seating request with selected guest/table chips to `POST /weddings/{wedding_id}/rules/propose`. The Strands agent uses GPT-6 Luna through Amazon Bedrock and returns either a clarification question or typed rule proposals. Guest and table names are redacted before model invocation; only the request and selected IDs are included. Nothing is saved until the planner confirms the proposals. The backend validates each proposed ID and rule type, then the regular constraint solver creates the plan. If Bedrock is unavailable or AWS account verification is pending, the assistant explains that and the deterministic seating workflow remains usable.
+
 ## Budget and cleanup
 
-This workload is designed for a short hackathon demo: DynamoDB uses on-demand capacity and the solver only runs when requested. Configure an AWS Budget notification at $10 and $50 against the available roughly $70 credit balance. Budget notifications are alerts, not a spending cap. Delete the CloudFormation stack after the demo to stop ongoing resource charges; retain or remove the Amplify app separately.
+This workload is designed for a short hackathon demo: DynamoDB uses on-demand capacity and the solver and Bedrock agent only run when requested. The account has roughly $110 in AWS credits. Delete the CloudFormation stack after the demo to stop ongoing resource charges; retain or remove the Amplify app separately.

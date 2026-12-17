@@ -112,6 +112,31 @@ Resources:
         JobStatus:
           Type: Api
           Properties: { RestApiId: !Ref PlannerApi, Path: '/weddings/{wedding_id}/job', Method: get }
+  AssistantFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/assistant_src/
+      Runtime: python3.12
+      Handler: assistant.handler
+      Timeout: 45
+      MemorySize: 512
+      Environment:
+        Variables:
+          BEDROCK_MODEL_ID: global.openai.gpt-6-luna
+          BEDROCK_REGION: !Ref AWS::Region
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref WeddingData
+        - Statement:
+            - Effect: Allow
+              Action: bedrock:InvokeModel
+              Resource:
+                - !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.openai.gpt-6-luna
+                - !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:project/default
+      Events:
+        ProposeRule:
+          Type: Api
+          Properties: { RestApiId: !Ref PlannerApi, Path: '/weddings/{wedding_id}/rules/propose', Method: post }
   SolverFunction:
     Type: AWS::Serverless::Function
     Metadata:
