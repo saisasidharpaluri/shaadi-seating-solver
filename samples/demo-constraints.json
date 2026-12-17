@@ -1,0 +1,48 @@
+{
+  "separate_pairs": [
+    {
+      "guest_a": "guest-003",
+      "guest_b": "guest-004"
+    },
+    {
+      "guest_a": "guest-021",
+      "guest_b": "guest-022"
+    },
+    {
+      "guest_a": "guest-023",
+      "guest_b": "guest-024"
+    },
+    {
+      "guest_a": "guest-025",
+      "guest_b": "guest-026"
+    },
+    {
+      "guest_a": "guest-027",
+      "guest_b": "guest-028"
+    },
+    {
+      "guest_a": "guest-029",
+      "guest_b": "guest-030"
+    },
+    {
+      "guest_a": "guest-031",
+      "guest_b": "guest-032"
+    },
+    {
+      "guest_a": "guest-033",
+      "guest_b": "guest-034"
+    },
+    {
+      "guest_a": "guest-035",
+      "guest_b": "guest-036"
+    },
+    {
+      "guest_a": "guest-037",
+      "guest_b": "guest-038"
+    },
+    {
+      "guest_a": "guest-039",
+      "guest_b": "guest-040"
+    }
+  ]
+}

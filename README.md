@@ -9,6 +9,8 @@ A wedding seating planner for up to 400 guests. Essential rules (capacity, wheel
 - `infra/template.yaml` — AWS SAM template for Cognito, API Gateway, Step Functions, Lambda, and DynamoDB.
 - `frontend/` — React app intended for AWS Amplify Hosting.
 - `samples/` — small guest and table CSV examples.
+- `scripts/generate_demo_data.py` — creates reproducible 400-guest demo CSVs.
+- `scripts/smoke_solver.py` — validates the solver against the 400-guest scenario.
 
 ## CSV formats
 
@@ -17,6 +19,15 @@ Guest headers: `id,name,rsvp,family_id,wheelchair,prefers_warm,preferred_table_i
 Table headers: `id,name,capacity,warm,wheelchair_accessible`.
 
 Every guest/table needs a unique ID. CSV validation is all-or-nothing and reports row-level errors. The API routes require a signed-in Cognito user. Wedding records are tied to the creating user's Cognito subject.
+
+Generate the synthetic challenge dataset with `python scripts/generate_demo_data.py`. It creates 400 attending guests, 50 eight-seat tables, wheelchair and warmth needs, and 11 keep-apart pairs in `samples/demo-*`. Run the solver check inside the Lambda image after building it:
+
+```powershell
+$mount = (Get-Location).Path + ':/workspace'
+docker run --rm -v $mount -w /workspace --entrypoint /var/lang/bin/python3.12 solverfunction:python3.12-v1 scripts/smoke_solver.py
+```
+
+The solver maximizes seating preferences first and uses the previous plan as a tie-breaker to reduce reshuffling after RSVP changes.
 
 ## Deploy the backend to AWS
 

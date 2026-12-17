@@ -56,7 +56,7 @@ def solve_seating(payload: dict[str, Any], time_limit_seconds: int = 20) -> dict
                 raise InfeasiblePlan(f"{guest.get('name', ids[i])} needs accessible seating, but no table is marked accessible.")
             model.Add(sum(x[i][j] for j in eligible) == 1)
 
-    by_id = {g["id"]: g for g in guests}
+    prior = payload.get("previous_assignments", {})
     for pair in payload.get("separate_pairs", []):
         a, b = pair.get("guest_a"), pair.get("guest_b")
         if a not in guest_index or b not in guest_index or a == b:
@@ -70,7 +70,8 @@ def solve_seating(payload: dict[str, Any], time_limit_seconds: int = 20) -> dict
         if guest_id in guest_index and table_id in table_index:
             model.Add(x[guest_index[guest_id]][table_index[table_id]] == 1)
 
-    objective = []
+    preference_objective = []
+    preference_weights = {}
     for i, guest in enumerate(guests):
         preferences = guest.get("preferences", {}) or {}
         desired = set(preferences.get("table_ids", []))
@@ -83,9 +84,19 @@ def solve_seating(payload: dict[str, Any], time_limit_seconds: int = 20) -> dict
             if guest.get("family_id") and table.get("family_ids") and guest["family_id"] in table["family_ids"]:
                 weight += 3
             if weight:
-                objective.append(weight * x[i][j])
-    if objective:
-        model.Maximize(sum(objective))
+                preference_weights[(i, j)] = weight
+                preference_objective.append(weight * x[i][j])
+
+    # Preserve an existing valid plan when preference scores tie. Scale soft
+    # scores above the maximum possible number of retained seats so this is a
+    # secondary objective, not a reason to ignore a better preference score.
+    stability_objective = [
+        x[guest_index[guest_id]][table_index[table_id]]
+        for guest_id, table_id in prior.items()
+        if guest_id in guest_index and table_id in table_index
+    ]
+    if preference_objective or stability_objective:
+        model.Maximize(sum(preference_objective) * (len(guests) + 1) + sum(stability_objective))
 
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = max(1, min(int(time_limit_seconds), 60))
@@ -102,14 +113,13 @@ def solve_seating(payload: dict[str, Any], time_limit_seconds: int = 20) -> dict
                 assignments[guest["id"]] = table["id"]
                 break
     counts = {table["id"]: sum(1 for t in assignments.values() if t == table["id"]) for table in tables}
-    prior = payload.get("previous_assignments", {})
     moved = [gid for gid, tid in assignments.items() if gid in prior and prior[gid] != tid]
     additions = [gid for gid in assignments if gid not in prior]
     removed = [gid for gid in prior if gid not in assignments]
     return {
         "assignments": assignments,
         "table_counts": counts,
-        "score": int(solver.ObjectiveValue()) if objective else 0,
+        "score": sum(preference_weights.get((guest_index[gid], table_index[tid]), 0) for gid, tid in assignments.items()),
         "optimal": status == cp_model.OPTIMAL,
         "change_summary": {"moved_guest_ids": moved, "new_guest_ids": additions, "removed_guest_ids": removed},
         "summary": f"Seated {len(assignments)} guests across {len(tables)} tables; {len(moved)} existing guests moved.",
