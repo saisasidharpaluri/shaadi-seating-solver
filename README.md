@@ -1,0 +1,62 @@
+# Shaadi Seating Solver
+
+A wedding seating planner for up to 400 guests. Essential rules (capacity, wheelchair accessible seats, and guests kept apart) are hard constraints; warmth and table preferences are optimization goals.
+
+## Project layout
+
+- `solver.py` — CP-SAT seating assignment solver.
+- `backend/` — API Gateway Lambda and the solver Lambda container.
+- `infra/template.yaml` — AWS SAM template for Cognito, API Gateway, Step Functions, Lambda, and DynamoDB.
+- `frontend/` — React app intended for AWS Amplify Hosting.
+- `samples/` — small guest and table CSV examples.
+
+## CSV formats
+
+Guest headers: `id,name,rsvp,family_id,wheelchair,prefers_warm,preferred_table_ids`. Boolean values accept `true/false`, `yes/no`, or `1/0`; preferred table IDs are separated by `|`. RSVP values `declined` are not seated; other values are treated as attending.
+
+Table headers: `id,name,capacity,warm,wheelchair_accessible`.
+
+Every guest/table needs a unique ID. CSV validation is all-or-nothing and reports row-level errors. The API routes require a signed-in Cognito user. Wedding records are tied to the creating user's Cognito subject.
+
+## Deploy the backend to AWS
+
+Prerequisites: AWS CLI v2 configured for the account, AWS SAM CLI, Docker, and permission to create the resources in the template. Select the Mumbai region (`ap-south-1`) to keep the deployment near the intended users.
+
+```powershell
+sam build --template-file infra/template.yaml --use-container
+sam deploy --guided --template-file .aws-sam/build/template.yaml --region ap-south-1 --capabilities CAPABILITY_IAM
+```
+
+Choose a stack name such as `shaadi-seating-solver`, save the guided settings, and review the changeset before deployment. The stack provisions the user pool, API, DynamoDB table, Step Functions state machine, API Lambda, and the solver's ECR image/Lambda. The SAM build uses Docker to package the OR-Tools solver image.
+
+After deployment, copy `ApiUrl`, `UserPoolId`, `UserPoolClientId`, and `Region` from the stack outputs into `frontend/public/config.js`:
+
+```js
+window.__APP_CONFIG__ = {
+  apiUrl: "<ApiUrl output>",
+  userPoolId: "<UserPoolId output>",
+  userPoolClientId: "<UserPoolClientId output>",
+  region: "ap-south-1"
+};
+```
+
+## Host the frontend on Amplify
+
+Create an Amplify Hosting app connected to this repository. Set the app root to `frontend`, build command to `npm ci && npm run build`, and artifact directory to `dist`. The Amplify build needs the populated `frontend/public/config.js` so it is included in the deployed site. Sign up with the planner email on first use.
+
+For a local UI iteration, run `npm install` and `npm run dev` inside `frontend`. The AWS API/auth configuration is needed for planner data and solving.
+
+## Using the app
+
+1. Sign in and create a wedding workspace.
+2. Import guest and table CSVs. Use the sample files in `samples/` as a format reference.
+3. In the Guest list panel, update RSVPs/accessibility/warmth preferences and add keep-apart pairs.
+4. Generate a plan. A valid result is saved only after the solver completes; if constraints conflict, the API reports why and the prior plan remains available.
+5. Use each placed guest's table selector to make a manual move. The API checks capacity, accessibility, and keep-apart rules; accepted placements become fixed for future solves.
+6. Export the current plan as CSV.
+
+When a guest RSVP changes, generate a new plan to recompute placements. The UI reports moved, added, and removed guests in the job result.
+
+## Budget and cleanup
+
+This workload is designed for a short hackathon demo: DynamoDB uses on-demand capacity and the solver only runs when requested. Configure an AWS Budget notification at $10 and $50 against the available roughly $70 credit balance. Budget notifications are alerts, not a spending cap. Delete the CloudFormation stack after the demo to stop ongoing resource charges; retain or remove the Amplify app separately.

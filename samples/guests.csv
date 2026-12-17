@@ -1,0 +1,7 @@
+id,name,rsvp,family_id,wheelchair,prefers_warm,preferred_table_ids
+g001,Grandmother attending,attending,bride,true,true,T01|T02
+g002,Grandfather attending,attending,bride,false,true,T01
+g003,Uncle A,attending,bride,false,false,
+g004,Uncle B,attending,groom,false,false,
+g005,Wheelchair guest,attending,friends,true,false,
+g006,Cousin,attending,bride,false,false,T02

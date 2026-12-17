@@ -1,0 +1,4 @@
+id,name,capacity,warm,wheelchair_accessible
+T01,Heated Hall A,3,true,true
+T02,Heated Hall B,3,true,true
+T03,Garden Pavilion,4,false,true

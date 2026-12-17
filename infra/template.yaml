@@ -1,0 +1,156 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Shaadi Seating Solver hackathon MVP
+Globals:
+  Function:
+    Timeout: 20
+    MemorySize: 256
+    Environment:
+      Variables:
+        DATA_TABLE: !Ref WeddingData
+Parameters:
+  FrontendOrigin:
+    Type: String
+    Default: '*'
+    Description: Set to the Amplify app URL for production CORS.
+Resources:
+  WeddingData:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      SSESpecification:
+        SSEEnabled: true
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+  PlannerUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: shaadi-seating-planner
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 10
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+  PlannerUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref PlannerUserPool
+      ClientName: shaadi-seating-web
+      GenerateSecret: false
+      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+  PlannerApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+      Cors:
+        AllowMethods: "'GET,POST,PUT,OPTIONS'"
+        AllowHeaders: "'content-type,authorization'"
+        AllowOrigin: !Sub "'${FrontendOrigin}'"
+      Auth:
+        DefaultAuthorizer: CognitoAuthorizer
+        Authorizers:
+          CognitoAuthorizer:
+            UserPoolArn: !GetAtt PlannerUserPool.Arn
+            Identity:
+              Header: Authorization
+  PlannerApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Runtime: python3.12
+      Handler: api.handler
+      Timeout: 30
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WeddingData
+        - StepFunctionsExecutionPolicy:
+            StateMachineName: !GetAtt SeatingWorkflow.Name
+      Environment:
+        Variables:
+          STATE_MACHINE_ARN: !Ref SeatingWorkflow
+      Events:
+        CreateWedding:
+          Type: Api
+          Properties: { RestApiId: !Ref PlannerApi, Path: /weddings, Method: post }
+        WeddingDataGet:
+          Type: Api
+          Properties: { RestApiId: !Ref PlannerApi, Path: /weddings/{wedding_id}/data, Method: get }
+        GuestImport:
+          Type: Api
+          Properties: { RestApiId: !Ref PlannerApi, Path: /weddings/{wedding_id}/guests/import, Method: post }
+        TableImport:
+          Type: Api
+          Properties: { RestApiId: !Ref PlannerApi, Path: /weddings/{wedding_id}/tables/import, Method: post }
+        GuestEdit:
+          Type: Api
+          Properties: { RestApiId: !Ref PlannerApi, Path: /weddings/{wedding_id}/guests/{guest_id}, Method: put }
+        GuestPin:
+          Type: Api
+          Properties: { RestApiId: !Ref PlannerApi, Path: /weddings/{wedding_id}/pin, Method: post }
+        SeparatePairs:
+          Type: Api
+          Properties: { RestApiId: !Ref PlannerApi, Path: /weddings/{wedding_id}/separate-pairs, Method: post }
+        StartSolve:
+          Type: Api
+          Properties: { RestApiId: !Ref PlannerApi, Path: /weddings/{wedding_id}/solve, Method: post }
+        JobStatus:
+          Type: Api
+          Properties: { RestApiId: !Ref PlannerApi, Path: /weddings/{wedding_id}/job, Method: get }
+  SolverFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      DockerContext: ..
+      Dockerfile: backend/Dockerfile
+      DockerTag: python3.12-v1
+    Properties:
+      PackageType: Image
+      Timeout: 900
+      MemorySize: 2048
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WeddingData
+  SeatingWorkflow:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Type: STANDARD
+      Definition:
+        StartAt: SolveAndPersist
+        States:
+          SolveAndPersist:
+            Type: Task
+            Resource: !GetAtt SolverFunction.Arn
+            TimeoutSeconds: 900
+            Retry:
+              - ErrorEquals: [Lambda.ServiceException, Lambda.AWSLambdaException, Lambda.SdkClientException]
+                IntervalSeconds: 2
+                MaxAttempts: 2
+                BackoffRate: 2
+            End: true
+      Policies:
+        - LambdaInvokePolicy:
+            FunctionName: !Ref SolverFunction
+Outputs:
+  ApiUrl:
+    Value: !Sub https://${PlannerApi}.execute-api.${AWS::Region}.amazonaws.com/prod
+  UserPoolId:
+    Value: !Ref PlannerUserPool
+  UserPoolClientId:
+    Value: !Ref PlannerUserPoolClient
+  Region:
+    Value: !Ref AWS::Region
