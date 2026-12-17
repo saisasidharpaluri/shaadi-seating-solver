@@ -72,7 +72,7 @@ Resources:
   PlannerApiFunction:
     Type: AWS::Serverless::Function
     Properties:
-      CodeUri: ../backend/
+      CodeUri: ../backend/api_src/
       Runtime: python3.12
       Handler: api.handler
       Timeout: 30
@@ -87,31 +87,31 @@ Resources:
       Events:
         CreateWedding:
           Type: Api
-          Properties: { RestApiId: !Ref PlannerApi, Path: /weddings, Method: post }
+          Properties: { RestApiId: !Ref PlannerApi, Path: '/weddings', Method: post }
         WeddingDataGet:
           Type: Api
-          Properties: { RestApiId: !Ref PlannerApi, Path: /weddings/{wedding_id}/data, Method: get }
+          Properties: { RestApiId: !Ref PlannerApi, Path: '/weddings/{wedding_id}/data', Method: get }
         GuestImport:
           Type: Api
-          Properties: { RestApiId: !Ref PlannerApi, Path: /weddings/{wedding_id}/guests/import, Method: post }
+          Properties: { RestApiId: !Ref PlannerApi, Path: '/weddings/{wedding_id}/guests/import', Method: post }
         TableImport:
           Type: Api
-          Properties: { RestApiId: !Ref PlannerApi, Path: /weddings/{wedding_id}/tables/import, Method: post }
+          Properties: { RestApiId: !Ref PlannerApi, Path: '/weddings/{wedding_id}/tables/import', Method: post }
         GuestEdit:
           Type: Api
-          Properties: { RestApiId: !Ref PlannerApi, Path: /weddings/{wedding_id}/guests/{guest_id}, Method: put }
+          Properties: { RestApiId: !Ref PlannerApi, Path: '/weddings/{wedding_id}/guests/{guest_id}', Method: put }
         GuestPin:
           Type: Api
-          Properties: { RestApiId: !Ref PlannerApi, Path: /weddings/{wedding_id}/pin, Method: post }
+          Properties: { RestApiId: !Ref PlannerApi, Path: '/weddings/{wedding_id}/pin', Method: post }
         SeparatePairs:
           Type: Api
-          Properties: { RestApiId: !Ref PlannerApi, Path: /weddings/{wedding_id}/separate-pairs, Method: post }
+          Properties: { RestApiId: !Ref PlannerApi, Path: '/weddings/{wedding_id}/separate-pairs', Method: post }
         StartSolve:
           Type: Api
-          Properties: { RestApiId: !Ref PlannerApi, Path: /weddings/{wedding_id}/solve, Method: post }
+          Properties: { RestApiId: !Ref PlannerApi, Path: '/weddings/{wedding_id}/solve', Method: post }
         JobStatus:
           Type: Api
-          Properties: { RestApiId: !Ref PlannerApi, Path: /weddings/{wedding_id}/job, Method: get }
+          Properties: { RestApiId: !Ref PlannerApi, Path: '/weddings/{wedding_id}/job', Method: get }
   SolverFunction:
     Type: AWS::Serverless::Function
     Metadata:

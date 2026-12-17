@@ -29,7 +29,7 @@ sam deploy --guided --template-file .aws-sam/build/template.yaml --region ap-sou
 
 Choose a stack name such as `shaadi-seating-solver`, save the guided settings, and review the changeset before deployment. The stack provisions the user pool, API, DynamoDB table, Step Functions state machine, API Lambda, and the solver's ECR image/Lambda. The SAM build uses Docker to package the OR-Tools solver image.
 
-After deployment, copy `ApiUrl`, `UserPoolId`, `UserPoolClientId`, and `Region` from the stack outputs into `frontend/public/config.js`:
+The deployed backend is in `ap-south-1`. The frontend configuration in `frontend/public/config.js` already contains these stack outputs:
 
 ```js
 window.__APP_CONFIG__ = {
@@ -42,7 +42,7 @@ window.__APP_CONFIG__ = {
 
 ## Host the frontend on Amplify
 
-Create an Amplify Hosting app connected to this repository. Set the app root to `frontend`, build command to `npm ci && npm run build`, and artifact directory to `dist`. The Amplify build needs the populated `frontend/public/config.js` so it is included in the deployed site. Sign up with the planner email on first use.
+The planner is deployed at [https://main.d116rrejrw4tnh.amplifyapp.com](https://main.d116rrejrw4tnh.amplifyapp.com). It is a manual Amplify deployment, not connected to Git auto-builds. To publish later changes, run `npm ci && npm run build` in `frontend`, then upload the `dist/` contents as a new manual deployment in Amplify Hosting. Sign up with the planner email on first use.
 
 For a local UI iteration, run `npm install` and `npm run dev` inside `frontend`. The AWS API/auth configuration is needed for planner data and solving.
 

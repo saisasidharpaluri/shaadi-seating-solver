@@ -1,6 +1,7 @@
 node_modules/
 frontend/dist/
 frontend/.amplify/
+frontend/*.tsbuildinfo
 .aws-sam/
 __pycache__/
 *.py[cod]
