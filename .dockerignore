@@ -1,0 +1,12 @@
+.git
+.aws-sam
+frontend
+infra
+samples
+scripts
+backend/api_src
+backend/assistant_src
+backend/assistant_deploy_src
+backend/__pycache__
+**/__pycache__
+**/*.pyc
