@@ -23,5 +23,5 @@ def handler(event, context):
         table.update_item(Key={"pk": wedding_id, "sk": "JOB#" + event["job_id"]}, UpdateExpression="SET #s=:s, result=:r", ExpressionAttributeNames={"#s": "status"}, ExpressionAttributeValues={":s": "SUCCEEDED", ":r": result})
         return {"status": "SUCCEEDED", "result": result}
     except Exception as exc:
-        table.update_item(Key={"pk": wedding_id, "sk": "JOB#" + event["job_id"]}, UpdateExpression="SET #s=:s, error=:e", ExpressionAttributeNames={"#s": "status"}, ExpressionAttributeValues={":s": "FAILED", ":e": str(exc)})
+        table.update_item(Key={"pk": wedding_id, "sk": "JOB#" + event["job_id"]}, UpdateExpression="SET #s=:s, #e=:e", ExpressionAttributeNames={"#s": "status", "#e": "error"}, ExpressionAttributeValues={":s": "FAILED", ":e": str(exc)})
         return {"status": "FAILED", "error": str(exc)}
