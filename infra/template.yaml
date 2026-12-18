@@ -13,6 +13,11 @@ Parameters:
     Type: String
     Default: '*'
     Description: Set to the Amplify app URL for production CORS.
+  AssistantMode:
+    Type: String
+    Default: local
+    AllowedValues: [local, bedrock]
+    Description: Use AWS Lambda rule matching by default; select Bedrock only after model access is approved.
 Resources:
   WeddingData:
     Type: AWS::DynamoDB::Table
@@ -124,6 +129,7 @@ Resources:
         Variables:
           BEDROCK_MODEL_ID: global.openai.gpt-6-luna
           BEDROCK_REGION: !Ref AWS::Region
+          ASSISTANT_MODE: !Ref AssistantMode
       Policies:
         - DynamoDBReadPolicy:
             TableName: !Ref WeddingData

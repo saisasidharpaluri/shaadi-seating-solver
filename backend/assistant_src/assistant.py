@@ -11,6 +11,9 @@ import boto3
 DATA_TABLE = os.environ["DATA_TABLE"]
 MODEL_ID = os.environ.get("BEDROCK_MODEL_ID", "global.openai.gpt-6-luna")
 REGION = os.environ.get("BEDROCK_REGION", "ap-south-1")
+ASSISTANT_MODE = os.environ.get("ASSISTANT_MODE", "local").strip().lower()
+if ASSISTANT_MODE not in {"local", "bedrock"}:
+    raise ValueError("ASSISTANT_MODE must be 'local' or 'bedrock'.")
 ddb = boto3.resource("dynamodb")
 table = ddb.Table(DATA_TABLE)
 
@@ -70,38 +73,125 @@ def make_prompt(request: str, guests: list[dict], tables: list[dict], unselected
     )
 
 
+def propose_locally(request: str, guests: list[dict], tables: list[dict], unselected_names: list[str] | None = None) -> dict:
+    """Recognize the small, safe set of seating rules without invoking a model."""
+    for name in sorted(unselected_names or [], key=len, reverse=True):
+        if name.strip() and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", request, flags=re.IGNORECASE):
+            return {
+                "status": "NEEDS_CLARIFICATION",
+                "question": "Select every guest or table named in your request, then try again.",
+                "proposals": [],
+            }
+
+    text = re.sub(r"\s+", " ", request.casefold()).strip()
+    if re.search(r"\b(wheelchair|accessible|accessibility|mobility)\b", text):
+        return {
+            "status": "NEEDS_CLARIFICATION",
+            "question": "Accessibility is a hard seating rule. Update the guest and table accessibility fields, then generate a plan.",
+            "proposals": [],
+        }
+
+    intents = []
+    if re.search(r"\b(apart|separate(?:ly)?|different tables?|not sit together|not be seated together|away from each other)\b", text):
+        intents.append("keep_apart")
+    if re.search(r"\b(warm|warmer|warmth|heated|draught|draft|cold)\b", text):
+        intents.append("prefer_warm")
+    if re.search(
+        r"\b(?:prefer(?:red)? (?:the )?(?:selected )?tables?|choose (?:the )?(?:selected )?tables?|"
+        r"at (?:the )?(?:selected )?table|to (?:the )?(?:selected )?table|"
+        r"assign(?:ed)? to (?:the )?(?:selected )?table)\b",
+        text,
+    ):
+        intents.append("prefer_table")
+
+    if len(intents) != 1:
+        return {
+            "status": "NEEDS_CLARIFICATION",
+            "question": "I can help keep selected guests apart, prefer warm seating, or prefer selected tables. Which one should I apply?",
+            "proposals": [],
+        }
+
+    guest_ids = [guest["id"] for guest in guests]
+    table_ids = [item["id"] for item in tables]
+    intent = intents[0]
+    if intent == "keep_apart":
+        if len(guest_ids) != 2:
+            return {"status": "NEEDS_CLARIFICATION", "question": "Select exactly two guests to keep at separate tables.", "proposals": []}
+        proposal = {
+            "type": "keep_apart",
+            "guest_ids": guest_ids,
+            "table_ids": [],
+            "reason": "You asked for the two selected guests to sit separately.",
+        }
+    elif intent == "prefer_warm":
+        if not guest_ids:
+            return {"status": "NEEDS_CLARIFICATION", "question": "Select the guests who need a warm table.", "proposals": []}
+        proposal = {
+            "type": "prefer_warm",
+            "guest_ids": guest_ids,
+            "table_ids": [],
+            "reason": "You asked for warm seating for the selected guests.",
+        }
+    else:
+        if not guest_ids or not table_ids:
+            return {"status": "NEEDS_CLARIFICATION", "question": "Select the guests and preferred tables for this request.", "proposals": []}
+        proposal = {
+            "type": "prefer_table",
+            "guest_ids": guest_ids,
+            "table_ids": table_ids,
+            "reason": "You asked to prefer one of the selected tables for these guests.",
+        }
+
+    return {"status": "READY", "question": None, "proposals": [proposal]}
+
+
+def propose_with_bedrock(request: str, guests: list[dict], tables: list[dict], unselected_names: list[str] | None = None):
+    from pydantic import BaseModel, Field
+    from strands import Agent
+    from strands.models.openai_responses import OpenAIResponsesModel
+
+    class RuleProposal(BaseModel):
+        type: Literal["keep_apart", "prefer_warm", "prefer_table"]
+        guest_ids: list[str] = Field(default_factory=list)
+        table_ids: list[str] = Field(default_factory=list)
+        reason: str
+
+    class ProposalResponse(BaseModel):
+        status: Literal["READY", "NEEDS_CLARIFICATION"]
+        question: str | None = None
+        proposals: list[RuleProposal] = Field(default_factory=list)
+
+    model = OpenAIResponsesModel(
+        model_id=MODEL_ID,
+        bedrock_mantle_config={"region": REGION, "endpoint": "bedrock-runtime"},
+    )
+    agent = Agent(model=model, callback_handler=None)
+    result = agent(
+        make_prompt(request, guests, tables, unselected_names),
+        structured_output_model=ProposalResponse,
+        structured_output_prompt="Return only a valid proposal response. Never apply rules.",
+    )
+    return result.structured_output
+
+
 def propose(request: str, guests: list[dict], tables: list[dict], agent_factory=None, unselected_names: list[str] | None = None) -> dict:
     if not isinstance(request, str) or not request.strip() or len(request) > 800:
         raise ValueError("Enter a request of 1 to 800 characters.")
     if agent_factory is None:
-        from pydantic import BaseModel, Field
-        from strands import Agent
-        from strands.models.openai_responses import OpenAIResponsesModel
-
-        class RuleProposal(BaseModel):
-            type: Literal["keep_apart", "prefer_warm", "prefer_table"]
-            guest_ids: list[str] = Field(default_factory=list)
-            table_ids: list[str] = Field(default_factory=list)
-            reason: str
-
-        class ProposalResponse(BaseModel):
-            status: Literal["READY", "NEEDS_CLARIFICATION"]
-            question: str | None = None
-            proposals: list[RuleProposal] = Field(default_factory=list)
-
-        model = OpenAIResponsesModel(
-            model_id=MODEL_ID,
-            bedrock_mantle_config={"region": REGION, "endpoint": "bedrock-runtime"},
-        )
-        agent = Agent(model=model, callback_handler=None)
-        result = agent(
-            make_prompt(request, guests, tables, unselected_names),
-            structured_output_model=ProposalResponse,
-            structured_output_prompt="Return only a valid proposal response. Never apply rules.",
-        )
-        result = result.structured_output
+        if ASSISTANT_MODE == "bedrock":
+            try:
+                result = propose_with_bedrock(request, guests, tables, unselected_names)
+                response_mode = "bedrock"
+            except Exception as exc:
+                print(f"Bedrock unavailable; using local rule matching ({type(exc).__name__}).")
+                result = propose_locally(request, guests, tables, unselected_names)
+                response_mode = "local_fallback"
+        else:
+            result = propose_locally(request, guests, tables, unselected_names)
+            response_mode = "local"
     else:
         result = agent_factory(make_prompt(request, guests, tables, unselected_names))
+        response_mode = "test_or_injected_agent"
 
     result = result.model_dump() if hasattr(result, "model_dump") else result
     guest_ids = {guest["id"] for guest in guests}
@@ -109,12 +199,12 @@ def propose(request: str, guests: list[dict], tables: list[dict], agent_factory=
     if result.get("status") == "NEEDS_CLARIFICATION":
         if result.get("proposals"):
             raise ValueError("A clarification response cannot include proposals.")
-        return {"status": "NEEDS_CLARIFICATION", "question": str(result.get("question") or "Please select the guests or tables this request refers to."), "proposals": []}
+        return {"status": "NEEDS_CLARIFICATION", "question": str(result.get("question") or "Please select the guests or tables this request refers to."), "proposals": [], "assistant_mode": response_mode}
     if result.get("status") != "READY" or not result.get("proposals"):
         raise ValueError("The assistant did not return a valid proposal.")
     for proposal in result["proposals"]:
         validate_proposal(type("Proposal", (), proposal), guest_ids, table_ids)
-    return {"status": "READY", "question": None, "proposals": result["proposals"]}
+    return {"status": "READY", "question": None, "proposals": result["proposals"], "assistant_mode": response_mode}
 
 
 def handler(event, context):

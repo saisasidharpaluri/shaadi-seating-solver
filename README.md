@@ -68,10 +68,12 @@ For a local UI iteration, run `npm install` and `npm run dev` inside `frontend`.
 
 When a guest RSVP changes, generate a new plan to recompute placements. The UI reports moved, added, and removed guests in the job result.
 
-## AI rule assistant
+## AWS rule assistant
 
-The planner can send a plain-language seating request with selected guest/table chips to `POST /weddings/{wedding_id}/rules/propose`. The Strands agent uses GPT-6 Luna through Amazon Bedrock and returns either a clarification question or typed rule proposals. Guest and table names are redacted before model invocation; only the request and selected IDs are included. Nothing is saved until the planner confirms the proposals. The backend validates each proposed ID and rule type, then the regular constraint solver creates the plan. If Bedrock is unavailable or AWS account verification is pending, the assistant explains that and the deterministic seating workflow remains usable.
+The planner sends a seating request with selected guest/table chips to `POST /weddings/{wedding_id}/rules/propose`. `AssistantMode` defaults to `local`: the Lambda recognizes keep-apart, warm-table, and selected-table requests without calling a model or sending the request to an external provider. Ambiguous requests and unsupported hard constraints receive a clarification instead of a guessed rule. Nothing changes until the planner confirms a proposal; the backend validates every ID and the constraint solver checks the resulting plan.
+
+Bedrock is an optional mode (`AssistantMode=bedrock`) for accounts with approved model access. When Bedrock is unavailable, the Lambda falls back to the same local rule matching and labels the response accordingly. Keep the local mode selected while AWS model access is unavailable.
 
 ## Budget and cleanup
 
-This workload is designed for a short hackathon demo: DynamoDB uses on-demand capacity and the solver and Bedrock agent only run when requested. The account has roughly $110 in AWS credits. Delete the CloudFormation stack after the demo to stop ongoing resource charges; retain or remove the Amplify app separately.
+This workload is designed for a short hackathon demo: DynamoDB uses on-demand capacity, the solver runs only when requested, and local rule matching does not invoke a model. Check the AWS Billing console for current charges and credits. Delete the CloudFormation stack after the demo to stop ongoing resource charges; retain or remove the Amplify app separately.
