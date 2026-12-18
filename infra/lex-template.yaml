@@ -84,6 +84,10 @@ Resources:
       BotId: !Ref SeatingAssistantBot
       BotAliasName: PROD
       BotVersion: !GetAtt SeatingAssistantBotVersion.BotVersion
+      BotAliasLocaleSettings:
+        - LocaleId: en_US
+          BotAliasLocaleSetting:
+            Enabled: true
 Outputs:
   LexBotId:
     Value: !Ref SeatingAssistantBot
