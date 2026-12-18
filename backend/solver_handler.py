@@ -20,7 +20,7 @@ def handler(event, context):
         result = solve_seating(payload)
         wedding.update({"assignments": result["assignments"], "change_summary": result["change_summary"], "score": result["score"]})
         table.put_item(Item={"pk": wedding_id, "sk": "WEDDING", **wedding})
-        table.update_item(Key={"pk": wedding_id, "sk": "JOB#" + event["job_id"]}, UpdateExpression="SET #s=:s, result=:r", ExpressionAttributeNames={"#s": "status"}, ExpressionAttributeValues={":s": "SUCCEEDED", ":r": result})
+        table.update_item(Key={"pk": wedding_id, "sk": "JOB#" + event["job_id"]}, UpdateExpression="SET #s=:s, #r=:r", ExpressionAttributeNames={"#s": "status", "#r": "result"}, ExpressionAttributeValues={":s": "SUCCEEDED", ":r": result})
         return {"status": "SUCCEEDED", "result": result}
     except Exception as exc:
         table.update_item(Key={"pk": wedding_id, "sk": "JOB#" + event["job_id"]}, UpdateExpression="SET #s=:s, #e=:e", ExpressionAttributeNames={"#s": "status", "#e": "error"}, ExpressionAttributeValues={":s": "FAILED", ":e": str(exc)})
