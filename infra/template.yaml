@@ -16,8 +16,22 @@ Parameters:
   AssistantMode:
     Type: String
     Default: local
-    AllowedValues: [local, bedrock]
-    Description: Use AWS Lambda rule matching by default; select Bedrock only after model access is approved.
+    AllowedValues: [local, lex, bedrock]
+    Description: Use local rule matching, Amazon Lex intent recognition, or Bedrock model interpretation.
+  LexRegion:
+    Type: String
+    Default: ap-southeast-1
+    Description: AWS Region hosting the Lex bot. Lex requests are sent to this Region.
+  LexBotId:
+    Type: String
+    Default: UNCONFIGURED
+    Description: Bot ID from the Amazon Lex stack; set when AssistantMode is lex.
+  LexBotAliasId:
+    Type: String
+    Default: UNCONFIGURED
+    Description: Bot alias ID from the Amazon Lex stack; set when AssistantMode is lex.
+Conditions:
+  LexAssistantEnabled: !Equals [!Ref AssistantMode, lex]
 Resources:
   WeddingData:
     Type: AWS::DynamoDB::Table
@@ -130,6 +144,9 @@ Resources:
           BEDROCK_MODEL_ID: global.openai.gpt-6-luna
           BEDROCK_REGION: !Ref AWS::Region
           ASSISTANT_MODE: !Ref AssistantMode
+          LEX_REGION: !Ref LexRegion
+          LEX_BOT_ID: !Ref LexBotId
+          LEX_BOT_ALIAS_ID: !Ref LexBotAliasId
       Policies:
         - DynamoDBReadPolicy:
             TableName: !Ref WeddingData
@@ -139,6 +156,12 @@ Resources:
               Resource:
                 - !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.openai.gpt-6-luna
                 - !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:project/default
+            - !If
+              - LexAssistantEnabled
+              - Effect: Allow
+                Action: lex:RecognizeText
+                Resource: !Sub arn:${AWS::Partition}:lex:${LexRegion}:${AWS::AccountId}:bot-alias/${LexBotId}/${LexBotAliasId}
+              - !Ref AWS::NoValue
       Events:
         ProposeRule:
           Type: Api
@@ -185,3 +208,5 @@ Outputs:
     Value: !Ref PlannerUserPoolClient
   Region:
     Value: !Ref AWS::Region
+  LexRegion:
+    Value: !Ref LexRegion

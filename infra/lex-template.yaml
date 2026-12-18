@@ -1,0 +1,93 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Amazon Lex V2 intent recognizer for the Shaadi Seating Solver.
+Resources:
+  LexBotRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lex.amazonaws.com
+            Action: sts:AssumeRole
+      Description: Runtime role for the seating planner's text-only Lex bot.
+  SeatingAssistantBot:
+    Type: AWS::Lex::Bot
+    Properties:
+      Name: shaadi-seating-assistant
+      Description: Classifies supported wedding seating rule requests.
+      RoleArn: !GetAtt LexBotRole.Arn
+      DataPrivacy:
+        ChildDirected: false
+      IdleSessionTTLInSeconds: 300
+      AutoBuildBotLocales: true
+      BotLocales:
+        - LocaleId: en_US
+          Description: English seating rule intents.
+          NluConfidenceThreshold: 0.4
+          Intents:
+            - Name: KeepApart
+              Description: Keep the selected guests at different tables.
+              SampleUtterances:
+                - Utterance: Keep these guests apart
+                - Utterance: Seat these guests at separate tables
+                - Utterance: Do not seat them together
+                - Utterance: Put them at different tables
+                - Utterance: They should not sit together
+                - Utterance: Keep them away from each other
+                - Utterance: Separate these people
+                - Utterance: Make sure they are at different tables
+                - Utterance: These guests cannot share a table
+                - Utterance: Keep these two uncles apart
+            - Name: PreferWarm
+              Description: Prefer warm seating for the selected guests.
+              SampleUtterances:
+                - Utterance: Give them a warm table
+                - Utterance: Seat these guests somewhere warm
+                - Utterance: Keep them away from the draught
+                - Utterance: They need a warmer spot
+                - Utterance: Please prioritize a heated table
+                - Utterance: Keep these guests away from the cold
+                - Utterance: Find warm seating for them
+                - Utterance: These guests should sit near the heaters
+                - Utterance: Give them a table away from the draft
+                - Utterance: They would prefer a warm table
+            - Name: PreferTable
+              Description: Prefer the selected tables for the selected guests.
+              SampleUtterances:
+                - Utterance: Prefer these tables for the selected guests
+                - Utterance: Seat them at one of these tables
+                - Utterance: Try to place them at the selected tables
+                - Utterance: Give these guests a preference for these tables
+                - Utterance: They would like to sit at one of these tables
+                - Utterance: Prioritize these tables for them
+                - Utterance: Can they sit at these tables if possible
+                - Utterance: Put them at one of these tables if there is room
+                - Utterance: These guests prefer these tables
+                - Utterance: Use these tables for the selected guests if possible
+            - Name: FallbackIntent
+              ParentIntentSignature: AMAZON.FallbackIntent
+  SeatingAssistantBotVersion:
+    Type: AWS::Lex::BotVersion
+    DependsOn: SeatingAssistantBot
+    Properties:
+      BotId: !Ref SeatingAssistantBot
+      Description: Published seating assistant intents.
+      BotVersionLocaleSpecification:
+        - LocaleId: en_US
+          BotVersionLocaleDetails:
+            SourceBotVersion: DRAFT
+  SeatingAssistantBotAlias:
+    Type: AWS::Lex::BotAlias
+    Properties:
+      BotId: !Ref SeatingAssistantBot
+      BotAliasName: PROD
+      BotVersion: !GetAtt SeatingAssistantBotVersion.BotVersion
+Outputs:
+  LexBotId:
+    Value: !Ref SeatingAssistantBot
+  LexBotAliasId:
+    Value: !GetAtt SeatingAssistantBotAlias.BotAliasId
+  LexRegion:
+    Value: !Ref AWS::Region

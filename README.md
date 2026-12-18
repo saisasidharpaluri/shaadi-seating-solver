@@ -7,6 +7,7 @@ A wedding seating planner for up to 400 guests. Essential rules (capacity, wheel
 - `solver.py` — CP-SAT seating assignment solver.
 - `backend/` — API Gateway, rule assistant, and solver Lambda code.
 - `infra/template.yaml` — AWS SAM template for Cognito, API Gateway, Step Functions, Lambda, and DynamoDB.
+- `infra/lex-template.yaml` — Amazon Lex V2 intents for supported seating requests, deployed in Singapore because Lex is not offered in the app's Mumbai Region.
 - `frontend/` — React app intended for AWS Amplify Hosting.
 - `samples/` — small guest and table CSV examples.
 - `scripts/generate_demo_data.py` — creates reproducible 400-guest demo CSVs.
@@ -70,7 +71,20 @@ When a guest RSVP changes, generate a new plan to recompute placements. The UI r
 
 ## AWS rule assistant
 
-The planner sends a seating request with selected guest/table chips to `POST /weddings/{wedding_id}/rules/propose`. `AssistantMode` defaults to `local`: the Lambda recognizes keep-apart, warm-table, and selected-table requests without calling a model or sending the request to an external provider. Ambiguous requests and unsupported hard constraints receive a clarification instead of a guessed rule. Nothing changes until the planner confirms a proposal; the backend validates every ID and the constraint solver checks the resulting plan.
+The planner sends a seating request with selected guest/table chips to `POST /weddings/{wedding_id}/rules/propose`. In Lex mode, the Lambda redacts selected and unselected guest/table names, then sends the request text to Amazon Lex V2 in `ap-southeast-1` for intent recognition. Lex classifies keep-apart, warm-table, and selected-table preferences. The Lambda builds and validates a proposal; Lex cannot alter wedding data or start a seating solve. Ambiguous requests and unsupported hard constraints receive a clarification, and the planner must confirm each proposal before it applies. The deterministic solver still enforces capacity, accessibility, and separation rules.
+
+Deploy the Lex bot first, then pass its outputs to the Mumbai SAM stack:
+
+```powershell
+aws cloudformation deploy --template-file infra/lex-template.yaml --stack-name shaadi-seating-lex --region ap-southeast-1 --capabilities CAPABILITY_IAM
+$lexOutputs = aws cloudformation describe-stacks --stack-name shaadi-seating-lex --region ap-southeast-1 --query "Stacks[0].Outputs" --output json | ConvertFrom-Json
+$lexBotId = ($lexOutputs | Where-Object OutputKey -eq LexBotId).OutputValue
+$lexAliasId = ($lexOutputs | Where-Object OutputKey -eq LexBotAliasId).OutputValue
+sam build --template-file infra/template.yaml --use-container
+sam deploy --template-file .aws-sam/build/template.yaml --stack-name shaadi-seating-solver --region ap-south-1 --capabilities CAPABILITY_IAM --parameter-overrides AssistantMode=lex LexRegion=ap-southeast-1 LexBotId=$lexBotId LexBotAliasId=$lexAliasId
+```
+
+The default `AssistantMode=local` keeps local development usable without a Lex bot. Lex has request-based charges; consult the AWS Lex pricing page before scaling usage. The frontend tells planners that request text is sent to Singapore and names are redacted first.
 
 Bedrock is an optional mode (`AssistantMode=bedrock`) for accounts with approved model access. When Bedrock is unavailable, the Lambda falls back to the same local rule matching and labels the response accordingly. Keep the local mode selected while AWS model access is unavailable.
 

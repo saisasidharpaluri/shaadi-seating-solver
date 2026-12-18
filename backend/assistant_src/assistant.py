@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import uuid
 from typing import Literal
 
 import boto3
@@ -12,10 +13,14 @@ DATA_TABLE = os.environ["DATA_TABLE"]
 MODEL_ID = os.environ.get("BEDROCK_MODEL_ID", "global.openai.gpt-6-luna")
 REGION = os.environ.get("BEDROCK_REGION", "ap-south-1")
 ASSISTANT_MODE = os.environ.get("ASSISTANT_MODE", "local").strip().lower()
-if ASSISTANT_MODE not in {"local", "bedrock"}:
-    raise ValueError("ASSISTANT_MODE must be 'local' or 'bedrock'.")
+LEX_REGION = os.environ.get("LEX_REGION", "ap-southeast-1")
+LEX_BOT_ID = os.environ.get("LEX_BOT_ID", "UNCONFIGURED")
+LEX_BOT_ALIAS_ID = os.environ.get("LEX_BOT_ALIAS_ID", "UNCONFIGURED")
+if ASSISTANT_MODE not in {"local", "lex", "bedrock"}:
+    raise ValueError("ASSISTANT_MODE must be 'local', 'lex', or 'bedrock'.")
 ddb = boto3.resource("dynamodb")
 table = ddb.Table(DATA_TABLE)
+lex_runtime = boto3.client("lexv2-runtime", region_name=LEX_REGION)
 
 
 def response(status: int, payload: dict):
@@ -145,6 +150,74 @@ def propose_locally(request: str, guests: list[dict], tables: list[dict], unsele
     return {"status": "READY", "question": None, "proposals": [proposal]}
 
 
+def propose_with_lex(request: str, guests: list[dict], tables: list[dict], unselected_names: list[str] | None = None) -> dict:
+    """Classify a request with Lex, then create only a validated rule proposal."""
+    for name in sorted(unselected_names or [], key=len, reverse=True):
+        if name.strip() and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", request, flags=re.IGNORECASE):
+            return {
+                "status": "NEEDS_CLARIFICATION",
+                "question": "Select every guest or table named in your request, then try again.",
+                "proposals": [],
+            }
+
+    if re.search(r"\b(wheelchair|accessible|accessibility|mobility)\b", request, flags=re.IGNORECASE):
+        return {
+            "status": "NEEDS_CLARIFICATION",
+            "question": "Accessibility is a hard seating rule. Update the guest and table accessibility fields, then generate a plan.",
+            "proposals": [],
+        }
+
+    if LEX_BOT_ID == "UNCONFIGURED" or LEX_BOT_ALIAS_ID == "UNCONFIGURED":
+        raise RuntimeError("Amazon Lex bot ID and alias ID are not configured.")
+    lex_request = redact_selected_names(request, guests, tables, unselected_names)
+    result = lex_runtime.recognize_text(
+        botId=LEX_BOT_ID,
+        botAliasId=LEX_BOT_ALIAS_ID,
+        localeId="en_US",
+        sessionId=uuid.uuid4().hex,
+        text=lex_request,
+    )
+    interpretations = result.get("interpretations") or []
+    intent = interpretations[0].get("intent", {}).get("name") if interpretations else None
+    if intent not in {"KeepApart", "PreferWarm", "PreferTable"}:
+        return {
+            "status": "NEEDS_CLARIFICATION",
+            "question": "I can help keep selected guests apart, prefer warm seating, or prefer selected tables. Which one should I apply?",
+            "proposals": [],
+        }
+
+    guest_ids = [guest["id"] for guest in guests]
+    table_ids = [item["id"] for item in tables]
+    if intent == "KeepApart":
+        if len(guest_ids) != 2:
+            return {"status": "NEEDS_CLARIFICATION", "question": "Select exactly two guests to keep at separate tables.", "proposals": []}
+        proposal = {
+            "type": "keep_apart",
+            "guest_ids": guest_ids,
+            "table_ids": [],
+            "reason": "Amazon Lex recognized a request to seat the two selected guests separately.",
+        }
+    elif intent == "PreferWarm":
+        if not guest_ids:
+            return {"status": "NEEDS_CLARIFICATION", "question": "Select the guests who need a warm table.", "proposals": []}
+        proposal = {
+            "type": "prefer_warm",
+            "guest_ids": guest_ids,
+            "table_ids": [],
+            "reason": "Amazon Lex recognized a warm-seating preference for the selected guests.",
+        }
+    else:
+        if not guest_ids or not table_ids:
+            return {"status": "NEEDS_CLARIFICATION", "question": "Select the guests and preferred tables for this request.", "proposals": []}
+        proposal = {
+            "type": "prefer_table",
+            "guest_ids": guest_ids,
+            "table_ids": table_ids,
+            "reason": "Amazon Lex recognized a preference for the selected tables.",
+        }
+    return {"status": "READY", "question": None, "proposals": [proposal]}
+
+
 def propose_with_bedrock(request: str, guests: list[dict], tables: list[dict], unselected_names: list[str] | None = None):
     from pydantic import BaseModel, Field
     from strands import Agent
@@ -178,7 +251,15 @@ def propose(request: str, guests: list[dict], tables: list[dict], agent_factory=
     if not isinstance(request, str) or not request.strip() or len(request) > 800:
         raise ValueError("Enter a request of 1 to 800 characters.")
     if agent_factory is None:
-        if ASSISTANT_MODE == "bedrock":
+        if ASSISTANT_MODE == "lex":
+            try:
+                result = propose_with_lex(request, guests, tables, unselected_names)
+                response_mode = "lex"
+            except Exception as exc:
+                print(f"Amazon Lex unavailable; using local rule matching ({type(exc).__name__}).")
+                result = propose_locally(request, guests, tables, unselected_names)
+                response_mode = "local_fallback"
+        elif ASSISTANT_MODE == "bedrock":
             try:
                 result = propose_with_bedrock(request, guests, tables, unselected_names)
                 response_mode = "bedrock"
